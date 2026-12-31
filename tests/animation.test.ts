@@ -470,6 +470,11 @@ test('Companion drag crosses both screen axes without passing negative zero to E
 
 test('Only releasing a moved body can start a seat, even with interaction replies off', () => {
   const drops: number[] = [];
+  const seat = {
+    seated: false,
+    detach: () => void (seat.seated = false),
+    drop: (id: number) => void drops.push(id),
+  };
   let position = [0, 0];
   const drag = new CompanionDrag(
     {
@@ -483,7 +488,7 @@ test('Only releasing a moved body can start a seat, even with interaction replie
     () => ({ x: position[0] + 35, y: 10 }),
     () => undefined,
     { available: () => false, react: () => assert.fail('Unexpected reaction') },
-    { detach: () => undefined, drop: (id) => drops.push(id) },
+    seat,
   );
   const down = (id: number, target: AvatarInteraction, silent = false): void =>
     drag.input({ type: 'down', id, x: 10, y: 10, target, silent });
@@ -511,6 +516,21 @@ test('Only releasing a moved body can start a seat, even with interaction replie
   move(7);
   finish(7);
   assert.deepEqual(drops, [7]);
+  // С места его не сдвинули: после захвата он садится обратно.
+  const grab = (id: number, target: AvatarInteraction, silent = false): void => {
+    seat.seated = true;
+    down(id, target, silent);
+    assert.equal(seat.seated, false);
+  };
+  grab(8, 'leftHand');
+  finish(8);
+  grab(9, 'carry');
+  finish(9);
+  grab(10, 'rightHand');
+  finish(10, false);
+  grab(11, 'carry', true);
+  finish(11);
+  assert.deepEqual(drops, [7, 8, 9]);
 });
 
 test('Seat follows one exposed edge on a second display and never switches to a neighbour', () => {
