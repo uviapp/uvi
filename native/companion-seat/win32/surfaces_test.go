@@ -11,20 +11,28 @@ func TestMoveSizeBelongsToTheTrackedWindow(t *testing.T) {
 
 func TestHostAndFixture(t *testing.T) {
 	for _, external := range []bool{false, true} {
-		args := []string{"--host-pid=123", "4294967294"}
+		args := []string{"--host-pid=123", "--companion=789", "4294967294"}
 		if external {
 			args = append(args, "--include-external")
 		}
 		f, ok := arguments(args)
-		if !ok || !f.accepts(123, 4294967294) || f.accepts(123, 456) ||
-			f.accepts(321, 456) != external || f.accepts(0, 456) || f.accepts(321, 0) {
+		if !ok || !f.accepts(123, 4294967294) || f.accepts(123, 789) ||
+			f.accepts(123, 456) != external || f.accepts(321, 456) != external || f.accepts(0, 456) || f.accepts(321, 0) {
 			t.Fatalf("unexpected selection for %v", args)
 		}
 	}
-	for _, args := range [][]string{{}, {"--include-external"}, {"--host-pid=0"}, {"--host-pid=1", "4294967296"}} {
+	for _, args := range [][]string{{}, {"--include-external"}, {"--host-pid=0"}, {"--host-pid=1", "--companion=0"}, {"--host-pid=1", "4294967296"}} {
 		if _, ok := arguments(args); ok {
 			t.Fatalf("invalid arguments accepted: %v", args)
 		}
+	}
+}
+
+func TestOnlyOwnMenusAreIgnored(t *testing.T) {
+	f := filter{host: 123}
+	if !f.ownPopup(123, "#32768") || !f.ownPopup(123, "tooltips_class32") ||
+		f.ownPopup(321, "#32768") || f.ownPopup(123, "Chrome_WidgetWin_1") {
+		t.Fatal("menus of other apps and Uvi windows must stay in the list")
 	}
 }
 

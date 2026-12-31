@@ -20,8 +20,8 @@ export function seatWindowArgs(
   companionId?: number,
 ): string[] {
   const args = process.platform === 'darwin' ? [] : [`--host-pid=${process.pid}`];
-  // В X11 свойство _NET_WM_PID необязательно. Компаньона исключаем и по XID.
-  if (process.platform === 'linux' && companionId) args.push(`--companion=${companionId}`);
+  // Из своих окон исключаем только компаньона: чат может закрыть край.
+  if (process.platform !== 'darwin' && companionId) args.push(`--companion=${companionId}`);
   if (includeExternal) args.push('--include-external');
   const allowed = ids.filter((id) => Number.isSafeInteger(id) && id > 0);
   if (!includeExternal && !allowed.length) throw new Error('Missing test window ID');
@@ -42,7 +42,7 @@ export function bindWindowSeat(
   const args = seatWindowArgs(
     home ? [seatWindowId(home)] : [],
     options.includeExternal ?? true,
-    process.platform === 'linux' ? seatWindowId(win) : undefined,
+    process.platform === 'darwin' ? undefined : seatWindowId(win),
   );
   const feed = windowFeed(path, args, seatScreen(screen));
   const seat = new SeatController(
