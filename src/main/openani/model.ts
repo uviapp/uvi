@@ -48,6 +48,9 @@ async function graph(dir: string, name: string, spec: Graph): Promise<LoadedGrap
     interOpNumThreads: 1,
     graphOptimizationLevel: 'all',
     executionMode: 'sequential',
+    // Между окнами потоки должны спать. Иначе активное ожидание ONNX Runtime
+    // постоянно занимает почти два ядра, даже в тишине.
+    extra: { session: { intra_op: { allow_spinning: '0' } } },
   });
   const [key] = Object.keys(spec.outputs);
   return {
