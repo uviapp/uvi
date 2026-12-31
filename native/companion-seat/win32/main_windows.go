@@ -103,6 +103,9 @@ func (f filter) read(hwnd uintptr, physical bool, tracked uint32) (surface, bool
 		return w, false
 	}
 	class := syscall.UTF16ToString(name[:n])
+	if f.ownPopup(pid, class) {
+		return w, false
+	}
 	style, _, _ := getStyle.Call(hwnd, ^uintptr(19)) // GWL_EXSTYLE = -20
 	owner, _, _ := getWindow.Call(hwnd, gwOwner)
 	maximized, _, _ := zoomed.Call(hwnd)

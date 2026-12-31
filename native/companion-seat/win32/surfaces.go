@@ -31,9 +31,10 @@ func movingWindow(flags uint32, moving, hwnd uintptr) bool {
 }
 
 type filter struct {
-	host     uint32
-	external bool
-	allowed  map[uint32]bool
+	host      uint32
+	companion uint32
+	external  bool
+	allowed   map[uint32]bool
 }
 
 func arguments(args []string) (filter, bool) {
@@ -44,12 +45,15 @@ func arguments(args []string) (filter, bool) {
 			continue
 		}
 		value, pid := strings.CutPrefix(arg, "--host-pid=")
+		value, companion := strings.CutPrefix(value, "--companion=")
 		n, err := strconv.ParseUint(value, 10, 32)
 		if err != nil || n == 0 {
 			return f, false
 		}
 		if pid {
 			f.host = uint32(n)
+		} else if companion {
+			f.companion = uint32(n)
 		} else {
 			f.allowed[uint32(n)] = true
 		}
@@ -57,14 +61,14 @@ func arguments(args []string) (filter, bool) {
 	return f, f.host != 0
 }
 
+// Остальные окна Uvi, например чат, перекрывают край наравне с чужими.
 func (f filter) accepts(pid, id uint32) bool {
-	if pid == 0 || id == 0 {
-		return false
-	}
-	if pid == f.host {
-		return f.allowed[id]
-	}
-	return f.external
+	return pid != 0 && id != 0 && id != f.companion && (f.external || f.allowed[id])
+}
+
+// Меню самого компаньона открывается поверх него и не должно его ронять.
+func (f filter) ownPopup(pid uint32, class string) bool {
+	return pid == f.host && (class == "#32768" || class == "tooltips_class32")
 }
 
 const (
