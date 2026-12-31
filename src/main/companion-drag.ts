@@ -18,6 +18,7 @@ type Capture = Extract<AvatarInput, { type: 'down' }> & {
   position: number[];
   requested: boolean;
   moved: boolean;
+  seated: boolean;
   canSit: boolean;
 };
 
@@ -41,7 +42,7 @@ export class CompanionDrag {
     private readPoint: () => Point,
     private send: (command: AvatarCommand) => void,
     private receiver: InteractionReceiver,
-    private seat?: { detach(): void; drop(id: number): void },
+    private seat?: { readonly seated: boolean; detach(): void; drop(id: number): void },
     private startResize?: (press: Point) => ((point: Point) => void) | undefined,
   ) {}
 
@@ -88,6 +89,7 @@ export class CompanionDrag {
         this.finish(true);
       });
       if (!release) return this.send({ type: 'finish', id });
+      const seated = !!this.seat?.seated;
       this.seat?.detach();
       this.capture = {
         type: 'down',
@@ -99,7 +101,8 @@ export class CompanionDrag {
         position: this.win.getPosition(),
         requested: false,
         moved: false,
-        canSit: target === 'carry' && !silent,
+        seated,
+        canSit: (target === 'carry' || seated) && !silent,
         silent: silent || !this.receiver.available(),
       };
       return;
@@ -170,7 +173,10 @@ export class CompanionDrag {
     current.release();
     this.send({ type: 'finish', id: current.id });
     // Занятость агента, Mute и настройка реплик влияют только на голос.
-    if (released && current.canSit && current.moved) this.seat?.drop(current.id);
+    // Если компаньона не сдвинули, он садится обратно на прежнее место.
+    if (released && current.canSit && (current.moved || current.seated)) {
+      this.seat?.drop(current.id);
+    }
   }
 
   reload(): void {
