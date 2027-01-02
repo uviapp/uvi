@@ -218,6 +218,7 @@ settings, check that values survive a restart and a profile switch.
 | `npm run build:mac:unsigned` | Local packages for the current macOS architecture without signing or notarization |
 | `npm run build:mac:all` | Packages for Intel and Apple Silicon and a shared update file |
 | `npm run build:linux` | AppImage and deb packages |
+| `npm run build:linux:pacman` | Arch Linux and Omarchy package |
 
 Run the type check separately before packaging. Some platform scripts invoke the
 bundler directly.
@@ -248,6 +249,13 @@ installer silently. Windows may still ask for administrator approval.
 - The [Linux launcher](build/linux-launcher.sh) checks for X11 before Electron
   starts. It selects X11 when an X server is available, including through XWayland.
   An explicit selection takes precedence. Test the package using its desktop shortcut.
+- **Arch Linux and Omarchy.** `npm run build:linux:pacman` writes
+  `dist/uvi-<version>-<arch>.pacman`. Install that file with `sudo pacman -U`
+  on Omarchy and other Arch-based systems. The command is separate from
+  `npm run build:linux`, which still builds the AppImage and the deb. Install
+  one Linux package: the deb and the pacman package share `/opt/Uvi`. On
+  Wayland, including Hyprland, the launcher uses X11 through XWayland when
+  that server is available, which is what lets the companion sit on a window.
 - The `beforePack` hook checks the weights offline. In the packaged app, check
   the `openani/` resource directory for both graphs, data files, `LICENSE` and `NOTICE`.
   [ONNX Runtime cleanup](build/prune-onnxruntime.cjs) removes unused binaries

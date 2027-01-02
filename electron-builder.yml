@@ -158,6 +158,35 @@ deb:
   appArmorProfile: build/linux-apparmor.tpl
 appImage:
   artifactName: ${name}-${version}.${ext}
+# Отдельная команда npm run build:linux:pacman. В linux.target цель не входит:
+# deb и pacman пишут resources/package-type в один linux-unpacked, и маркер
+# чужой упаковки уехал бы в соседний пакет (см. src/main/updater.ts).
+pacman:
+  # По умолчанию electron-builder жмёт pacman в xz. В Arch и Omarchy пакеты — zstd.
+  compression: zstd
+  # Расширение .pacman ждёт PacmanUpdater. pacman 7 ставит файл с таким именем.
+  # ${arch} разделяет x64 и arm64 в одном каталоге dist/.
+  artifactName: ${name}-${version}-${arch}.pacman
+  # Описание для deb собирается как «краткая строка\n текст». Без краткой строки
+  # pkgdesc начинается с перевода строки, и pacman показывает пустое описание.
+  # Держи текст вровень с description в package.json.
+  synopsis: Personal AI voice companion with a 3D avatar
+  # Без категории fpm пишет group = default.
+  packageCategory: Utility
+  # Список electron-builder по умолчанию содержит http-parser и libappindicator-gtk3.
+  # Этих пакетов нет в репозиториях Arch, и pacman -U отказывается ставить сборку.
+  # gtk3 тянет X11, cups, mesa и accessibility. alsa-lib и nss официальный Electron
+  # линкует сам, gtk3 их не требует. libnotify, libxss, libxtst и xdg-utils —
+  # те же возможности, что у зависимостей deb, под именами Arch.
+  depends:
+    - alsa-lib
+    - gtk3
+    - libnotify
+    - libsecret
+    - libxss
+    - libxtst
+    - nss
+    - xdg-utils
 # Статический рантайм AppImage использует fusermount3. Старый рантайм требует
 # libfuse.so.2, которой может не быть в базовой установке Ubuntu.
 toolsets:

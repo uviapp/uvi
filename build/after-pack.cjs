@@ -5,7 +5,7 @@ const packageStdio = require('./mcp-stdio.cjs');
 const packageSeatHelper = require('./seat-helper.cjs');
 const ensureVcRedist = require('./vc-redist.cjs');
 
-// Общая точка входа deb и AppImage. Выбор Ozone происходит до main.
+// Общая точка входа AppImage, deb и pacman. Выбор Ozone происходит до main.
 function installLinuxLauncher(context) {
   const launcher = join(context.appOutDir, context.packager.executableName);
   renameSync(launcher, launcher + '-bin');

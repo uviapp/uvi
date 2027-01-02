@@ -566,6 +566,17 @@ Agent Skills, имена каналов `agent:` и имя файла `AGENTS.md
 - [Лаунчер Linux](build/linux-launcher.sh) проверяет соединение с X11 до
   выбора Ozone. Не переопределяй явный выбор платформы, служебные запуски
   и `ELECTRON_RUN_AS_NODE`. Сохрани `argv[0]` для перезапуска после обновления.
+- Пакет Arch и Omarchy собирает `npm run build:linux:pacman`. Не добавляй
+  `pacman` в `linux.target`: deb и pacman пишут один `resources/package-type`
+  в общий `linux-unpacked`. Сжатие — `zstd`. Имя файла остаётся `*.pacman`,
+  потому что `PacmanUpdater` ищет это расширение; `pacman -U` такое имя
+  принимает. `synopsis` обязателен: без него pkgdesc начинается с перевода
+  строки и описание пакета пустое. Держи его вровень с `description` в
+  `package.json`. `packageCategory` не даёт fpm назвать группу `default`.
+  В `pacman.depends` имена Arch. Список electron-builder по умолчанию
+  включает `http-parser` и `libappindicator-gtk3`, которых в репозиториях
+  нет. `alsa-lib` и `nss` указаны явно: их линкует официальный Electron,
+  а `gtk3` не тянет.
 - **macOS.** Для локальной проверки у владельца есть `npm run build:mac:unsigned`.
   Для проверки автообновления через Squirrel.Mac нужны совместимые подписи
   и ZIP. Смена Team ID требует плана миграции и отдельного поколения канала.
