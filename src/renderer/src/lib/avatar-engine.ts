@@ -536,7 +536,11 @@ export const DEFAULT_CONFIG = {
     // При ограничении 1.5 основной кадр на Retina был заметно менее чётким,
     // чем превью. Переход с 1.5 на 2 увеличивает число фрагментов примерно в 1.8 раза.
     maxPixelRatio: 2,
-    maxFPS: 30, // кап кадров; null/0 = без капа (частота дисплея)
+    // На экранах 1x рисуем с двойной плотностью, а уменьшает кадр композитор.
+    // Одного MSAA мало: внутри волос и вырезанной ткани остаются ступеньки.
+    minPixelRatio: 2,
+    // Сглаживания зависят от времени кадра (perFrame), поэтому кап не меняет темп.
+    maxFPS: 60, // кап кадров; null/0 = без капа (частота дисплея)
 
     // Главный выключатель теней. shadows: false → shadow map не создаётся вовсе
     // (самый дешёвый вариант): свет не кастует, меши не кастуют/не принимают,
@@ -552,8 +556,10 @@ export const DEFAULT_CONFIG = {
 
     // Замедление, когда окно НЕ в фокусе.
     // idleWhenUnfocused: false → полный FPS в фоне (например, для стриминга).
-    idleWhenUnfocused: true,
-    unfocusedFPS: 8,
+    // По умолчанию выключено: на рабочем столе окно обычно видно и без фокуса, и 8 FPS
+    // там заметны. Скрытое окно останавливается само (requestAnimationFrame).
+    idleWhenUnfocused: false,
+    unfocusedFPS: 30,
 
     // При устойчиво низком FPS сначала ограничиваем pixelRatio значением 1,
     // затем отключаем тени. Качество восстанавливается при пересоздании движка.
@@ -1062,6 +1068,7 @@ export class AvatarEngine {
   private fpsFrames = 0;
   private fpsLastTime = performance.now();
   private currentFps = 0;
+  private frameStep = 1; // длительность кадра в кадрах 30 FPS, см. perFrame()
 
   // --- Слежение за фокусом окна (для замедления вне фокуса) ---
   private windowFocused = document.hasFocus();
@@ -1523,6 +1530,7 @@ export class AvatarEngine {
 
       // Разворот VRM-модели (VRM0 смотрит в +Z, three.js — в -Z)
       VRMUtils.rotateVRM0(vrm);
+      this.refineMaterials(model);
 
       // Объект целиком не логируем: в файл-лог (console-message → main)
       // объекты приезжают как «[object Object]», а инстанс VRM и в DevTools
@@ -1852,7 +1860,7 @@ export class AvatarEngine {
     tempEuler.set(x, y, z, 'XYZ');
     tempQuatB.setFromEuler(tempEuler);
     tempQuatA.copy(restPose.quaternion).multiply(tempQuatB);
-    node.quaternion.slerp(tempQuatA, alpha);
+    node.quaternion.slerp(tempQuatA, this.perFrame(alpha));
   }
 
   private lerpHumanoidBonePosition(boneName: string, x = 0, y = 0, z = 0, alpha = 0.05): void {
@@ -1860,9 +1868,10 @@ export class AvatarEngine {
     const restPose = this.refs.humanoidRestPose[boneName];
     if (!node || !restPose) return;
 
-    node.position.x = THREE.MathUtils.lerp(node.position.x, restPose.position.x + x, alpha);
-    node.position.y = THREE.MathUtils.lerp(node.position.y, restPose.position.y + y, alpha);
-    node.position.z = THREE.MathUtils.lerp(node.position.z, restPose.position.z + z, alpha);
+    const k = this.perFrame(alpha);
+    node.position.x = THREE.MathUtils.lerp(node.position.x, restPose.position.x + x, k);
+    node.position.y = THREE.MathUtils.lerp(node.position.y, restPose.position.y + y, k);
+    node.position.z = THREE.MathUtils.lerp(node.position.z, restPose.position.z + z, k);
   }
 
   // Жёстко ставит кость в rest-позу + дельта-вращение (XYZ-эйлер). Для костей,
@@ -2043,7 +2052,11 @@ export class AvatarEngine {
     }
 
     const sf = rawLevel > this.state.smoothAudioLevel ? cfg.smoothingUp : cfg.smoothingDown;
-    this.state.smoothAudioLevel = THREE.MathUtils.lerp(this.state.smoothAudioLevel, rawLevel, sf);
+    this.state.smoothAudioLevel = THREE.MathUtils.lerp(
+      this.state.smoothAudioLevel,
+      rawLevel,
+      this.perFrame(sf),
+    );
     this.state.audioLevel = this.state.smoothAudioLevel;
     const mouth = this.state.audioLevel;
 
@@ -2059,7 +2072,7 @@ export class AvatarEngine {
     this.state.mouthBrightness = THREE.MathUtils.lerp(
       this.state.mouthBrightness,
       features.brightness,
-      v.smoothing,
+      this.perFrame(v.smoothing),
     );
     // Огибающая и яркость System 1 продолжают обновляться и при формантах.
     // Без актуальной дорожки возвращаем прежний расчёт, сбрасывая челюсть и лишние формы.
@@ -2193,17 +2206,17 @@ export class AvatarEngine {
           chest.scale.x = THREE.MathUtils.lerp(
             chest.scale.x,
             chestRestPose.scale.x * scaleTarget,
-            0.05,
+            this.perFrame(0.05),
           );
           chest.scale.y = THREE.MathUtils.lerp(
             chest.scale.y,
             chestRestPose.scale.y * scaleTarget,
-            0.05,
+            this.perFrame(0.05),
           );
           chest.scale.z = THREE.MathUtils.lerp(
             chest.scale.z,
             chestRestPose.scale.z * scaleTarget,
-            0.05,
+            this.perFrame(0.05),
           );
         }
       }
@@ -2247,7 +2260,7 @@ export class AvatarEngine {
       Math.sin(state.idleTime * Math.PI * 2 * cfg.swayFrequencySecondary + 0.8) * damp;
     const armSwing = sway * cfg.armSwingAmplitude;
     const shoulderBreath = breathLift * this.config.breathing.shoulderAmplitude;
-    const lerpSpeed = cfg.poseLerpSpeed;
+    const lerpSpeed = this.perFrame(cfg.poseLerpSpeed);
 
     // ── ПРЯМАЯ КВАТЕРНИОННАЯ МАТЕМАТИКА РУК ────────────────────
     // В НОРМАЛИЗОВАННОМ пространстве VRM1 руки T-позы направлены вдоль
@@ -2384,7 +2397,7 @@ export class AvatarEngine {
   private updateHandPose(): void {
     const targets = this.refs.handPoseTargets;
     if (targets.length === 0) return;
-    const alpha = this.config.idle.poseLerpSpeed;
+    const alpha = this.perFrame(this.config.idle.poseLerpSpeed);
     for (const { node, target } of targets) node.quaternion.slerp(target, alpha);
   }
 
@@ -2421,7 +2434,7 @@ export class AvatarEngine {
     // Огибающая: 1 пока говорим, 0 в тишине; разные скорости на нарастание/затухание.
     const target = this.audio.isSpeaking() ? 1 : 0;
     const ease = target > state.speechEnv ? cfg.attack : cfg.release;
-    state.speechEnv = THREE.MathUtils.lerp(state.speechEnv, target, ease);
+    state.speechEnv = THREE.MathUtils.lerp(state.speechEnv, target, this.perFrame(ease));
 
     const env = state.speechEnv;
     // Полностью затухло — обнуляем добавки и выходим. Корпус идёт чисто по idle,
@@ -2456,7 +2469,11 @@ export class AvatarEngine {
     // липсинковый emphasis дрожит послогово и как множитель амплитуды дёргал бы
     // голову; энергия же надувается/сдувается за секунды.
     const energyEase = emphasis > state.speechEnergy ? cfg.energyAttack : cfg.energyRelease;
-    state.speechEnergy = THREE.MathUtils.lerp(state.speechEnergy, emphasis, energyEase);
+    state.speechEnergy = THREE.MathUtils.lerp(
+      state.speechEnergy,
+      emphasis,
+      this.perFrame(energyEase),
+    );
 
     // ── КИВОК-АКЦЕНТ НА ГРАНИЦАХ ФРАЗ (по огибающей) ────────────
     // Детект «начала фразы»: громкость поднялась выше порога после паузы ≥ gapSec.
@@ -2468,7 +2485,7 @@ export class AvatarEngine {
         if (state.speechQuietTime > sn.gapSec) state.nodImpulse = sn.amp;
         state.speechQuietTime = 0;
       }
-      state.nodImpulse = THREE.MathUtils.lerp(state.nodImpulse, 0, sn.decay);
+      state.nodImpulse = THREE.MathUtils.lerp(state.nodImpulse, 0, this.perFrame(sn.decay));
     } else {
       state.nodImpulse = 0;
     }
@@ -2580,7 +2597,11 @@ export class AvatarEngine {
       const br = f.brow;
       if (br?.enabled && this.hasVRMExpression(br.expression)) {
         const browTarget = Math.min(Math.max(0, emphasis - br.threshold) * br.gain, br.max) * env;
-        state.browWeight = THREE.MathUtils.lerp(state.browWeight, browTarget, br.smooth);
+        state.browWeight = THREE.MathUtils.lerp(
+          state.browWeight,
+          browTarget,
+          this.perFrame(br.smooth),
+        );
         this.setVRMExpression(
           br.expression,
           Math.max(this.getVRMExpression(br.expression), state.browWeight),
@@ -2630,7 +2651,7 @@ export class AvatarEngine {
     // Огибающая к целевой интенсивности (голос = 1, чат = chatLevel, иначе 0).
     const target = voiceNow ? 1 : attention === 'chat' ? cfg.chatLevel : 0;
     const ease = target > state.listenEnv ? cfg.attack : cfg.release;
-    state.listenEnv = THREE.MathUtils.lerp(state.listenEnv, target, ease);
+    state.listenEnv = THREE.MathUtils.lerp(state.listenEnv, target, this.perFrame(ease));
     const env = state.listenEnv;
 
     // Наклон корпуса вперёд (через idle spine slerp; знак авто-калиброван).
@@ -2643,7 +2664,11 @@ export class AvatarEngine {
     state.listenHeadZ = cfg.headTilt * env;
 
     // Бровь на старте — затухающий импульс.
-    state.listenBrowImpulse = THREE.MathUtils.lerp(state.listenBrowImpulse, 0, cfg.browDecay);
+    state.listenBrowImpulse = THREE.MathUtils.lerp(
+      state.listenBrowImpulse,
+      0,
+      this.perFrame(cfg.browDecay),
+    );
     const br = cfg.brow;
     if (br?.enabled && this.hasVRMExpression(br.expression)) {
       this.setVRMExpression(
@@ -2799,8 +2824,9 @@ export class AvatarEngine {
     }
 
     // Быстрый «скачок» к цели и удержание — характерная резкость саккады.
-    state.eyeCurX = THREE.MathUtils.lerp(state.eyeCurX, state.eyeTargetX, cfg.snap);
-    state.eyeCurY = THREE.MathUtils.lerp(state.eyeCurY, state.eyeTargetY, cfg.snap);
+    const snap = this.perFrame(cfg.snap);
+    state.eyeCurX = THREE.MathUtils.lerp(state.eyeCurX, state.eyeTargetX, snap);
+    state.eyeCurY = THREE.MathUtils.lerp(state.eyeCurY, state.eyeTargetY, snap);
 
     this.setBoneRotationFromRest('leftEye', state.eyeCurX, state.eyeCurY, 0);
     this.setBoneRotationFromRest('rightEye', state.eyeCurX, state.eyeCurY, 0);
@@ -3388,12 +3414,60 @@ export class AvatarEngine {
     this.lookAtProxy = null;
   }
 
+  // Коэффициенты сглаживания в конфиге заданы «на кадр при 30 FPS». Пересчитываем их
+  // на прошедшее время, чтобы темп движений был одинаковым при 30, 60 и 120 FPS.
+  private perFrame(alpha: number): number {
+    return 1 - Math.pow(1 - alpha, this.frameStep);
+  }
+
+  // Многие VRM экспортируются с линейной фильтрацией без mipmap-уровней, и текстура 2048,
+  // нарисованная мелко, рябит. Вырезанным краям (волосы, ткань) включаем alpha to coverage,
+  // но только на непрозрачном холсте: на прозрачном он дал бы полупрозрачные пиксели
+  // и светлую кайму на фоне рабочего стола.
+  private refineMaterials(model: THREE.Object3D): void {
+    const anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    const seen = new Set<THREE.Texture>();
+    let mipmapped = 0;
+    model.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        const uniforms = (material as THREE.ShaderMaterial).uniforms ?? {};
+        const values = [
+          ...Object.values(material),
+          ...Object.values(uniforms).map((uniform) => uniform?.value as unknown),
+        ];
+        for (const value of values) {
+          const texture = value as THREE.Texture | null;
+          if (!texture?.isTexture || seen.has(texture)) continue;
+          seen.add(texture);
+          texture.anisotropy = anisotropy;
+          const compressed = (texture as THREE.CompressedTexture).isCompressedTexture;
+          if (!compressed && texture.minFilter === THREE.LinearFilter) {
+            texture.minFilter = THREE.LinearMipmapLinearFilter;
+            texture.generateMipmaps = true;
+            mipmapped++;
+          }
+          texture.needsUpdate = true;
+        }
+        if (!this.transparent && material.alphaTest > 0 && !material.transparent) {
+          material.alphaToCoverage = true;
+          material.needsUpdate = true;
+        }
+      }
+    });
+    console.log(
+      `[AvatarEngine] Textures: ${seen.size}, mipmaps added: ${mipmapped}, anisotropy ${anisotropy}, pixel ratio ${this.renderer.getPixelRatio()} (screen ${window.devicePixelRatio})`,
+    );
+  }
+
   // ============================================
   // ГЛАВНЫЙ ЦИКЛ
   // ============================================
   private get renderPixelRatio(): number {
-    const cap = this.qualityLevel >= 1 ? 1 : this.config.render.maxPixelRatio;
-    return Math.min(window.devicePixelRatio, cap);
+    if (this.qualityLevel >= 1) return Math.min(window.devicePixelRatio, 1);
+    const { minPixelRatio, maxPixelRatio } = this.config.render;
+    return Math.min(Math.max(window.devicePixelRatio, minPixelRatio), maxPixelRatio);
   }
 
   private applyQualityDowngrade(level: number): void {
@@ -3418,6 +3492,8 @@ export class AvatarEngine {
   }
 
   private updateAvatar(now: number, dt: number): void {
+    // Не больше 0,1 с: после паузы поза возвращается плавно, без скачка.
+    this.frameStep = Math.min(dt, 0.1) * 30;
     if (this.idleToken || ((this.body || this.interaction) && this.clipAction))
       this.restoreClipBase();
     this.interaction?.restore();
